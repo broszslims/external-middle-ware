@@ -250,3 +250,70 @@ export function toWorkflowTemplateDto(w: WorkflowTemplate): WorkflowTemplateDto 
     updatedAt: w.updated_at,
   };
 }
+
+// ── Training Videos ───────────────────────────────────────────────────────────
+
+export interface TrainingVideo {
+  id: number;
+  resource_id: number | null;   // nullable — standalone videos not tied to a resource
+  title: string;
+  description: string | null;
+  provider: string;             // YouTube | Coursera | edX | LinkedIn | Google
+  video_url: string;            // embeddable / direct link
+  thumbnail_url: string | null;
+  duration_minutes: number | null;
+  level: string;                // Beginner | Intermediate | Advanced
+  topic: string | null;
+  sector: string | null;
+  is_free: boolean;
+  has_certificate: boolean;
+  language: string;
+  published_year: number | null;
+  status: CatalogStatus;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TrainingVideoDto {
+  id: number;
+  resourceId: number | null;
+  title: string;
+  description: string | null;
+  provider: string;
+  videoUrl: string;
+  thumbnailUrl: string | null;
+  durationMinutes: number | null;
+  level: string;
+  topic: string | null;
+  sector: string | null;
+  isFree: boolean;
+  hasCertificate: boolean;
+  language: string;
+  publishedYear: number | null;
+  status: CatalogStatus;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function toTrainingVideoDto(v: TrainingVideo): TrainingVideoDto {
+  return {
+    id: v.id,
+    resourceId: v.resource_id,
+    title: v.title,
+    description: v.description,
+    provider: v.provider,
+    videoUrl: v.video_url,
+    thumbnailUrl: v.thumbnail_url,
+    durationMinutes: v.duration_minutes,
+    level: v.level,
+    topic: v.topic,
+    sector: v.sector,
+    isFree: v.is_free,
+    hasCertificate: v.has_certificate,
+    language: v.language,
+    publishedYear: v.published_year,
+    status: v.status,
+    createdAt: v.created_at,
+    updatedAt: v.updated_at,
+  };
+}

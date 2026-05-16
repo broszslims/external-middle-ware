@@ -76,6 +76,19 @@ router.get('/training', async (req: AuthedRequest, res: Response): Promise<void>
   }
 });
 
+router.get('/training/videos', async (req: AuthedRequest, res: Response): Promise<void> => {
+  const status = req.query.status as string | undefined;
+  const level  = req.query.level  as string | undefined;
+  const topic  = req.query.topic  as string | undefined;
+
+  try {
+    const videos = await TrainingCatalogService.listVideos(status, level, topic);
+    res.json({ success: true, message: 'OK', data: videos });
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
 router.get('/training/:id', async (req: AuthedRequest, res: Response): Promise<void> => {
   const id = parseId(req.params.id, res);
   if (id === null) return;
@@ -153,6 +166,108 @@ router.delete('/training/:id', basicAuth, requireAdmin, async (req: AuthedReques
 
   try {
     await TrainingCatalogService.delete(id);
+    res.status(204).send();
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+//  TRAINING VIDEOS
+//  Table: catalog_training_videos
+//
+//  GET    /api/catalog/training/videos            – list (public, before /:id)
+//  POST   /api/catalog/training/videos            – create  [ADMIN]
+//  PUT    /api/catalog/training/videos/:id        – update  [ADMIN]
+//  PATCH  /api/catalog/training/videos/:id/status – status  [ADMIN]
+//  DELETE /api/catalog/training/videos/:id        – delete  [ADMIN]
+// ─────────────────────────────────────────────────────────────────────────────
+
+router.post('/training/videos', basicAuth, requireAdmin, async (req: AuthedRequest, res: Response): Promise<void> => {
+  const b = req.body;
+  if (!b.title || !b.provider || !b.videoUrl || !b.level) {
+    res.status(400).json({ success: false, message: 'title, provider, videoUrl and level are required.' });
+    return;
+  }
+
+  try {
+    const video = await TrainingCatalogService.createVideo({
+      resource_id:     b.resourceId     ?? null,
+      title:           b.title,
+      description:     b.description    ?? null,
+      provider:        b.provider,
+      video_url:       b.videoUrl,
+      thumbnail_url:   b.thumbnailUrl   ?? null,
+      duration_minutes:b.durationMinutes?? null,
+      level:           b.level,
+      topic:           b.topic          ?? null,
+      sector:          b.sector         ?? null,
+      is_free:         b.isFree         ?? true,
+      has_certificate: b.hasCertificate ?? false,
+      language:        b.language       ?? 'English',
+      published_year:  b.publishedYear  ?? null,
+      status:          b.status         ?? 'PUBLISHED',
+    });
+    res.status(201).json({ success: true, message: 'Video created.', data: video });
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+router.put('/training/videos/:id', basicAuth, requireAdmin, async (req: AuthedRequest, res: Response): Promise<void> => {
+  const id = parseId(req.params.id, res);
+  if (id === null) return;
+
+  const b = req.body;
+  const patch: Record<string, unknown> = {};
+  if (b.resourceId      !== undefined) patch['resource_id']      = b.resourceId;
+  if (b.title           !== undefined) patch['title']            = b.title;
+  if (b.description     !== undefined) patch['description']      = b.description;
+  if (b.provider        !== undefined) patch['provider']         = b.provider;
+  if (b.videoUrl        !== undefined) patch['video_url']        = b.videoUrl;
+  if (b.thumbnailUrl    !== undefined) patch['thumbnail_url']    = b.thumbnailUrl;
+  if (b.durationMinutes !== undefined) patch['duration_minutes'] = b.durationMinutes;
+  if (b.level           !== undefined) patch['level']            = b.level;
+  if (b.topic           !== undefined) patch['topic']            = b.topic;
+  if (b.sector          !== undefined) patch['sector']           = b.sector;
+  if (b.isFree          !== undefined) patch['is_free']          = b.isFree;
+  if (b.hasCertificate  !== undefined) patch['has_certificate']  = b.hasCertificate;
+  if (b.language        !== undefined) patch['language']         = b.language;
+  if (b.publishedYear   !== undefined) patch['published_year']   = b.publishedYear;
+  if (b.status          !== undefined) patch['status']           = b.status;
+
+  try {
+    const video = await TrainingCatalogService.updateVideo(id, patch as any);
+    res.json({ success: true, message: `Video #${id} updated.`, data: video });
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+router.patch('/training/videos/:id/status', basicAuth, requireAdmin, async (req: AuthedRequest, res: Response): Promise<void> => {
+  const id = parseId(req.params.id, res);
+  if (id === null) return;
+
+  const { status } = req.body;
+  if (!['DRAFT', 'PUBLISHED', 'ARCHIVED'].includes(status)) {
+    res.status(400).json({ success: false, message: 'Status must be DRAFT, PUBLISHED, or ARCHIVED.' });
+    return;
+  }
+
+  try {
+    const video = await TrainingCatalogService.updateVideo(id, { status });
+    res.json({ success: true, message: `Video #${id} status set to ${status}.`, data: video });
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+router.delete('/training/videos/:id', basicAuth, requireAdmin, async (req: AuthedRequest, res: Response): Promise<void> => {
+  const id = parseId(req.params.id, res);
+  if (id === null) return;
+
+  try {
+    await TrainingCatalogService.deleteVideo(id);
     res.status(204).send();
   } catch (err) {
     fail(res, err);

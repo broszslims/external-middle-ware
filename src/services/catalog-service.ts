@@ -4,11 +4,14 @@ import {
   type CatalogStatus,
   type TrainingResource,
   type TrainingResourceDto,
+  type TrainingVideo,
+  type TrainingVideoDto,
   type UseCaseTemplate,
   type UseCaseTemplateDto,
   type WorkflowTemplate,
   type WorkflowTemplateDto,
   toTrainingResourceDto,
+  toTrainingVideoDto,
   toUseCaseTemplateDto,
   toWorkflowTemplateDto,
 } from '../types';
@@ -83,13 +86,41 @@ export class TrainingCatalogService {
     const { data, error, count } = await q;
     if (error) throw new AuthError(error.message);
 
+    // Fetch all published videos for the resources returned
+    const resourceIds = (data ?? []).map((r: any) => r.id);
+    let videos: TrainingVideo[] = [];
+    if (resourceIds.length > 0) {
+      const { data: vData } = await supabase
+        .from('catalog_training_videos')
+        .select('*')
+        .in('resource_id', resourceIds)
+        .eq('status', 'PUBLISHED')
+        .order('id', { ascending: true });
+      videos = (vData ?? []) as TrainingVideo[];
+    }
+
+    // Also fetch standalone videos (resource_id IS NULL) when no filter
+    const { data: standaloneData } = await supabase
+      .from('catalog_training_videos')
+      .select('*')
+      .is('resource_id', null)
+      .eq('status', 'PUBLISHED')
+      .order('id', { ascending: true });
+    const standaloneVideos = (standaloneData ?? []) as TrainingVideo[];
+
     return {
-      content: (data ?? []).map((r) => toTrainingResourceDto(r as TrainingResource)),
+      content: (data ?? []).map((r) => ({
+        ...toTrainingResourceDto(r as TrainingResource),
+        videos: videos
+          .filter((v) => v.resource_id === (r as any).id)
+          .map(toTrainingVideoDto),
+      })),
+      standaloneVideos: standaloneVideos.map(toTrainingVideoDto),
       ...pageMeta(page, size, count),
     };
   }
 
-  static async getOne(id: number): Promise<TrainingResourceDto> {
+  static async getOne(id: number): Promise<TrainingResourceDto & { videos: TrainingVideoDto[] }> {
     const supabase = getSupabase();
     const { data, error } = await supabase
       .from('catalog_training_resources')
@@ -106,7 +137,68 @@ export class TrainingCatalogService {
       .eq('id', id)
       .then(() => {});
 
-    return toTrainingResourceDto(data as TrainingResource);
+    // Fetch linked videos
+    const { data: vData } = await supabase
+      .from('catalog_training_videos')
+      .select('*')
+      .eq('resource_id', id)
+      .order('id', { ascending: true });
+
+    const videos = ((vData ?? []) as TrainingVideo[]).map(toTrainingVideoDto);
+
+    return { ...toTrainingResourceDto(data as TrainingResource), videos };
+  }
+
+  // ── Video CRUD ──────────────────────────────────────────────────────────────
+
+  static async listVideos(status?: string, level?: string, topic?: string): Promise<TrainingVideoDto[]> {
+    const supabase = getSupabase();
+    let q = supabase
+      .from('catalog_training_videos')
+      .select('*')
+      .order('id', { ascending: true });
+
+    if (status) q = q.eq('status', status);
+    if (level)  q = q.eq('level', level);
+    if (topic)  q = q.ilike('topic', `%${topic}%`);
+
+    const { data, error } = await q;
+    if (error) throw new AuthError(error.message);
+    return ((data ?? []) as TrainingVideo[]).map(toTrainingVideoDto);
+  }
+
+  static async createVideo(v: Omit<TrainingVideo, 'id' | 'created_at' | 'updated_at'>): Promise<TrainingVideoDto> {
+    const supabase = getSupabase();
+    const { data, error } = await supabase
+      .from('catalog_training_videos')
+      .insert(v)
+      .select()
+      .single();
+
+    if (error || !data) throw new AuthError(error?.message ?? 'Failed to create video.');
+    return toTrainingVideoDto(data as TrainingVideo);
+  }
+
+  static async updateVideo(id: number, patch: Partial<Omit<TrainingVideo, 'id' | 'created_at' | 'updated_at'>>): Promise<TrainingVideoDto> {
+    const supabase = getSupabase();
+    const { data, error } = await supabase
+      .from('catalog_training_videos')
+      .update({ ...patch, updated_at: new Date().toISOString() })
+      .eq('id', id)
+      .select()
+      .single();
+
+    if (error || !data) throw new AuthError(error?.message ?? `Video #${id} not found.`);
+    return toTrainingVideoDto(data as TrainingVideo);
+  }
+
+  static async deleteVideo(id: number): Promise<void> {
+    const supabase = getSupabase();
+    const { error } = await supabase
+      .from('catalog_training_videos')
+      .delete()
+      .eq('id', id);
+    if (error) throw new AuthError(error.message);
   }
 
   static async create(req: CreateTrainingResourceReq): Promise<TrainingResourceDto> {
