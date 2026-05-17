@@ -8,6 +8,7 @@ import trainingRoutes from './routes/training';
 import automationRoutes from './routes/automation';
 import adminRoutes from './routes/admin';
 import catalogRoutes from './routes/catalog';
+import integrationRoutes from './routes/integrations';
 
 const app = express();
 const PORT = parseInt(process.env.PORT ?? '8080', 10);
@@ -42,6 +43,7 @@ app.get('/', (_req: Request, res: Response) => {
       automation: '/api/automation/*',
       admin: '/api/admin/*',
       catalog: '/api/catalog/*  (training | use-cases | workflows)',
+      integrations: '/api/integrations/*  (xero | canva | sheets | xero-to-sheets)',
       health: '/api/auth/health',
     },
   });
@@ -53,6 +55,7 @@ app.use('/api/training', trainingRoutes);
 app.use('/api/automation', automationRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/catalog', catalogRoutes);
+app.use('/api/integrations', integrationRoutes);
 
 // ── 404 handler ───────────────────────────────────────────────────────────────
 
