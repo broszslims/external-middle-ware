@@ -9,11 +9,17 @@ import automationRoutes from './routes/automation';
 import adminRoutes from './routes/admin';
 import catalogRoutes from './routes/catalog';
 import integrationRoutes from './routes/integrations';
+import marketRoutes from './routes/market';
 
 const app = express();
 const PORT = parseInt(process.env.PORT ?? '8080', 10);
 
 // ── Middleware ────────────────────────────────────────────────────────────────
+
+
+
+// ...
+app.use('/api/market', marketRoutes);
 
 app.use(cors({
   origin: '*',
