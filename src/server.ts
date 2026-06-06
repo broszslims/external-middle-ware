@@ -64,24 +64,21 @@ app.get('/', (_req: Request, res: Response) => {
   });
 });
 
+// ── Routes ────────────────────────────────────────────────────────────────────
 app.use('/api/auth', authRoutes);
 app.use('/api/strategy', strategyRoutes);
 app.use('/api/training', trainingRoutes);
 app.use('/api/automation', automationRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/catalog', catalogRoutes);
-app.use('/api/integrations', integrationRoutes);
 app.use('/api/market', marketRoutes);
-
-// ...
-app.use('/api/integrations', integrationsRoutes);
-app.use('/api/integrations', integrationOpsRoutes);   // same prefix — ops sit alongside lifecycle
 app.use('/api/webhooks', webhooksRoutes);
-// ...
-app.use('/api/integrations/canva', canvaRoutes);
-
-// ...
 app.use('/api/tools', toolsRoutes);
+
+// ── Integrations — canva stub MUST come before integrationOpsRoutes ──────────
+app.use('/api/integrations/canva', canvaRoutes);       // ← stub, must be first
+app.use('/api/integrations', integrationRoutes);       // lifecycle (connect/disconnect)
+app.use('/api/integrations', integrationOpsRoutes);    // real ops (xero, sheets, shopify)
 
 // ── 404 handler ───────────────────────────────────────────────────────────────
 
