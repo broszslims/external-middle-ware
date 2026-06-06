@@ -10,6 +10,13 @@ import adminRoutes from './routes/admin';
 import catalogRoutes from './routes/catalog';
 import integrationRoutes from './routes/integrations';
 import marketRoutes from './routes/market';
+import toolsRoutes from './routes/tools';
+import integrationsRoutes from './routes/integrations';
+import integrationOpsRoutes from './routes/integration-ops';
+import webhooksRoutes from './routes/webhooks';
+
+import canvaRoutes from './routes/integrations/canva';
+
 
 const app = express();
 const PORT = parseInt(process.env.PORT ?? '8080', 10);
@@ -65,6 +72,16 @@ app.use('/api/admin', adminRoutes);
 app.use('/api/catalog', catalogRoutes);
 app.use('/api/integrations', integrationRoutes);
 app.use('/api/market', marketRoutes);
+
+// ...
+app.use('/api/integrations', integrationsRoutes);
+app.use('/api/integrations', integrationOpsRoutes);   // same prefix — ops sit alongside lifecycle
+app.use('/api/webhooks', webhooksRoutes);
+// ...
+app.use('/api/integrations/canva', canvaRoutes);
+
+// ...
+app.use('/api/tools', toolsRoutes);
 
 // ── 404 handler ───────────────────────────────────────────────────────────────
 

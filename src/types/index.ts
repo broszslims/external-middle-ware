@@ -16,6 +16,7 @@ export interface User {
   module: string;
   auth_type: AuthType;
   password_hash: string | null;
+  subscription_tier: 'FREE' | 'WORKFLOW_AUTOMATION' | 'ENTERPRISE';   // ← add
   created_at: string;
   updated_at: string;
 }
@@ -30,6 +31,7 @@ export interface UserDto {
   module: string;
   status: UserStatus;
   authType: AuthType;
+  subscriptionTier: 'FREE' | 'WORKFLOW_AUTOMATION' | 'ENTERPRISE';   // ← add
   createdAt: string;
   updatedAt: string;
 }
@@ -46,7 +48,6 @@ export interface AuthResponse {
   token: string;
   user: UserDto;
 }
-
 export function toUserDto(user: User): UserDto {
   return {
     id: user.id,
@@ -58,6 +59,7 @@ export function toUserDto(user: User): UserDto {
     module: user.module,
     status: user.status,
     authType: user.auth_type,
+    subscriptionTier: user.subscription_tier,                        // ← add
     createdAt: user.created_at,
     updatedAt: user.updated_at,
   };
