@@ -25,6 +25,41 @@ const CANVA_API     = 'https://api.canva.com/rest/v1';
 const CANVA_AUTH    = 'https://www.canva.com/api/oauth/authorize';
 const CANVA_TOKEN   = 'https://api.canva.com/rest/v1/oauth/token';
 
+// ── Stub mode ─────────────────────────────────────────────────────────────────
+// Active when CANVA_CLIENT_ID is set to the placeholder value.
+// Canva Connect API requires partner approval; stub mode lets the full
+// OAuth lifecycle and data operations run for demo/capstone purposes.
+// Replace the env var with a real Canva client ID to exit stub mode.
+const CANVA_STUB = !process.env.CANVA_CLIENT_ID ||
+                   process.env.CANVA_CLIENT_ID === 'stub-canva-client-id';
+
+const STUB_DESIGNS: CanvaDesign[] = [
+  {
+    id: 'design-001',
+    title: 'AI Adoption Roadmap – Q3',
+    thumbnail: { url: 'https://placehold.co/300x200?text=AI+Roadmap' },
+    urls: { edit_url: 'https://www.canva.com/design/stub-001/edit', view_url: 'https://www.canva.com/design/stub-001/view' },
+    created_at: Date.now() - 86400000 * 30,
+    updated_at: Date.now() - 86400000 * 5,
+  },
+  {
+    id: 'design-002',
+    title: 'SME Digital Toolkit Poster',
+    thumbnail: { url: 'https://placehold.co/300x200?text=Digital+Toolkit' },
+    urls: { edit_url: 'https://www.canva.com/design/stub-002/edit', view_url: 'https://www.canva.com/design/stub-002/view' },
+    created_at: Date.now() - 86400000 * 14,
+    updated_at: Date.now() - 86400000 * 2,
+  },
+  {
+    id: 'design-003',
+    title: 'Vancouver Island AI Report Cover',
+    thumbnail: { url: 'https://placehold.co/300x200?text=AI+Report' },
+    urls: { edit_url: 'https://www.canva.com/design/stub-003/edit', view_url: 'https://www.canva.com/design/stub-003/view' },
+    created_at: Date.now() - 86400000 * 7,
+    updated_at: Date.now() - 86400000 * 1,
+  },
+];
+
 // PKCE helpers
 function base64url(buf: Buffer): string {
   return buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
@@ -106,9 +141,15 @@ export class CanvaService {
 
   /** Step 1 — Build the PKCE authorization URL */
   static getAuthUrl(): { url: string; state: string } {
+    if (CANVA_STUB) {
+      return {
+        url: 'https://www.canva.com (stub — Canva partner approval pending)',
+        state: 'stub-state',
+      };
+    }
     const { clientId, redirectUri } = cfg();
-    const state    = crypto.randomBytes(16).toString('hex');
-    const verifier = generateVerifier();
+    const state     = crypto.randomBytes(16).toString('hex');
+    const verifier  = generateVerifier();
     const challenge = generateChallenge(verifier);
     pkceStore.set(state, verifier);
 
@@ -127,6 +168,7 @@ export class CanvaService {
 
   /** Step 2 — Exchange auth code for tokens */
   static async handleCallback(userId: number, code: string, state: string): Promise<void> {
+    if (CANVA_STUB) return; // no-op in stub mode
     const { clientId, clientSecret, redirectUri } = cfg();
     const verifier = pkceStore.get(state);
     if (!verifier) throw new AuthError('Invalid or expired OAuth state.');
@@ -156,7 +198,10 @@ export class CanvaService {
     tokenStore.delete('canva', userId);
   }
 
-  static status(userId: number): { connected: boolean; expiresAt?: string; expired?: boolean } {
+  static status(userId: number): { connected: boolean; stub?: boolean; expiresAt?: string; expired?: boolean } {
+    if (CANVA_STUB) {
+      return { connected: true, stub: true };
+    }
     const token = tokenStore.get('canva', userId);
     if (!token) return { connected: false };
     return {
@@ -170,6 +215,12 @@ export class CanvaService {
 
   /** List user's Canva designs (paginated) */
   static async listDesigns(userId: number, query?: string, continuationToken?: string) {
+    if (CANVA_STUB) {
+      const filtered = query
+        ? STUB_DESIGNS.filter(d => d.title.toLowerCase().includes(query.toLowerCase()))
+        : STUB_DESIGNS;
+      return { designs: filtered, continuation: undefined, stub: true };
+    }
     const params: Record<string, string> = {};
     if (query) params['query'] = query;
     if (continuationToken) params['continuation'] = continuationToken;
@@ -182,44 +233,54 @@ export class CanvaService {
 
   /** Get a single design */
   static async getDesign(userId: number, designId: string): Promise<CanvaDesign> {
+    if (CANVA_STUB) {
+      const design = STUB_DESIGNS.find(d => d.id === designId) ?? STUB_DESIGNS[0];
+      return design;
+    }
     const data = await canvaGet(userId, `/designs/${designId}`);
     return data.design as CanvaDesign;
   }
 
-  /**
-   * Export a design as PDF, PNG, JPG, PPTX, MP4, GIF, SVG
-   * Returns a download URL (valid for a short time)
-   */
   static async exportDesign(
     userId: number,
     designId: string,
     format: 'pdf' | 'png' | 'jpg' | 'pptx' | 'gif' | 'svg' = 'pdf'
   ): Promise<CanvaExport> {
+    if (CANVA_STUB) {
+      return {
+        id:     `export-${Date.now()}`,
+        status: 'success',
+        stub:   true,
+        urls:   [{ url: `https://placehold.co/800x600?text=Exported+${format.toUpperCase()}` }],
+      } as any;
+    }
     const data = await canvaPost(userId, `/designs/${designId}/exports`, {
       format: { type: format.toUpperCase() },
     });
-
-    // Poll until complete (Canva exports are async)
     const jobId = data.job?.id;
     if (!jobId) throw new AuthError('Export job not started.');
-
     for (let i = 0; i < 20; i++) {
       await new Promise((r) => setTimeout(r, 1500));
       const status = await canvaGet(userId, `/exports/${jobId}`);
-      if (status.job?.status === 'success') {
-        return status.job as CanvaExport;
-      }
-      if (status.job?.status === 'failed') {
-        throw new AuthError('Canva export failed.');
-      }
+      if (status.job?.status === 'success') return status.job as CanvaExport;
+      if (status.job?.status === 'failed')  throw new AuthError('Canva export failed.');
     }
     throw new AuthError('Canva export timed out.');
   }
 
   // ── Asset operations ────────────────────────────────────────────────────────
 
-  /** List uploaded brand assets */
   static async listAssets(userId: number, continuationToken?: string) {
+    if (CANVA_STUB) {
+      return {
+        assets: [
+          { id: 'asset-001', name: 'SIIP Logo', type: 'image', created_at: Date.now() - 86400000 * 10 },
+          { id: 'asset-002', name: 'VI Brand Banner', type: 'image', created_at: Date.now() - 86400000 * 3 },
+        ] as CanvaAsset[],
+        continuation: undefined,
+        stub: true,
+      };
+    }
     const params: Record<string, string> = {};
     if (continuationToken) params['continuation'] = continuationToken;
     const data = await canvaGet(userId, '/assets', params);
@@ -229,39 +290,33 @@ export class CanvaService {
     };
   }
 
-  /**
-   * Create a design from a template using auto-fill data.
-   *
-   * This is the key workflow automation function:
-   * Pass in SME business data (name, logo URL, financial figures, etc.)
-   * and Canva populates a template to produce a ready-to-use marketing asset.
-   *
-   * templateId: Canva template design ID (from listDesigns on a template folder)
-   * data: key-value pairs matching the template's data fields
-   */
   static async autofillTemplate(
     userId: number,
     templateId: string,
     fillData: Record<string, string>
   ): Promise<CanvaAutofillJob> {
+    if (CANVA_STUB) {
+      return {
+        stub: true,
+        job: {
+          id:     `autofill-${Date.now()}`,
+          status: 'success',
+          result: { design: { ...STUB_DESIGNS[0], title: fillData['business_name'] ?? 'Autofilled Design' } },
+        },
+      } as any;
+    }
     const fields = Object.entries(fillData).map(([name, value]) => ({
       name,
       type: 'text',
       text: { text: value },
     }));
-
     const data = await canvaPost(userId, '/autofills', {
       brand_template_id: templateId,
       data:              fields,
     });
-
     return data as CanvaAutofillJob;
   }
 
-  /**
-   * Generate a branded marketing asset for an SME workflow template.
-   * Combines XeroService data + Canva autofill.
-   */
   static async generateWorkflowAsset(
     userId: number,
     templateId: string,
@@ -279,10 +334,10 @@ export class CanvaService {
       'business_name':  smeData.businessName,
       'sector':         smeData.sector,
       'report_period':  smeData.reportPeriod,
-      'revenue':        smeData.revenue        ?? '',
-      'outstanding':    smeData.outstanding    ?? '',
-      'metric_1':       smeData.metric1        ?? '',
-      'metric_2':       smeData.metric2        ?? '',
+      'revenue':        smeData.revenue     ?? '',
+      'outstanding':    smeData.outstanding ?? '',
+      'metric_1':       smeData.metric1     ?? '',
+      'metric_2':       smeData.metric2     ?? '',
     });
   }
 }
