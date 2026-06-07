@@ -83,12 +83,13 @@ function sheets(auth: Awaited<ReturnType<typeof getAuthedClient>>) {
 export class GoogleSheetsService {
 
   /** Step 1 — Build the OAuth2 authorization URL */
-  static getAuthUrl(): string {
+  static getAuthUrl(state?: string): string {
     const auth = createOAuth2Client();
     return auth.generateAuthUrl({
       access_type: 'offline',
       scope:       SCOPES,
-      prompt:      'consent',   // force refresh_token on every connect
+      prompt:      'consent',
+      state,
     });
   }
 

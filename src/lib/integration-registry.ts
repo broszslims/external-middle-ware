@@ -4,8 +4,14 @@
  * Every external tool the platform connects to (Xero, Shopify, Canva, Sheets)
  * implements this interface. The route layer is provider-agnostic — it just
  * looks up the requested provider by id and calls these methods.
+ *
+ * OAuth state flow:
+ *   1. connect()        — generates state, stores state→userId in integrations.ts
+ *   2. Google/Xero      — redirects browser to callback with ?code=&state=
+ *   3. callback route   — resolves userId from state, calls handleCallback()
  */
 
+import crypto from 'crypto';
 import { XeroService } from '../services/xero-service';
 import { CanvaService } from '../services/canva-service';
 import { GoogleSheetsService } from '../services/google-sheets-service';
@@ -13,25 +19,24 @@ import { ShopifyService } from '../services/shopify-service';
 import type { SubscriptionTier } from './tool-catalog';
 
 export type ProviderId = 'xero' | 'shopify' | 'canva' | 'sheets';
-
 export type ConnectionMode = 'oauth' | 'credentials';
 
 export interface ConnectionStatus {
-  connected: boolean;
-  account?: string;        // tenant name, shop URL, email, etc.
+  connected:    boolean;
+  account?:     string;
   connectedAt?: string;
-  extra?: Record<string, unknown>;
+  extra?:       Record<string, unknown>;
 }
 
 export type ConnectResult =
-  | { kind: 'redirect'; url: string }     // OAuth — frontend opens this URL
-  | { kind: 'connected' };                 // credentials — already done
+  | { kind: 'redirect'; url: string; state?: string }
+  | { kind: 'connected'; state?: never };
 
 export interface IntegrationProvider {
-  id: ProviderId;
-  name: string;
+  id:             ProviderId;
+  name:           string;
   connectionMode: ConnectionMode;
-  requiredTier: SubscriptionTier;          // gate connect/use behind this tier (or higher)
+  requiredTier:   SubscriptionTier;
   status(userId: number): Promise<ConnectionStatus> | ConnectionStatus;
   connect(userId: number, body?: any): Promise<ConnectResult>;
   handleCallback(userId: number, code: string, state?: string): Promise<void>;
@@ -39,17 +44,16 @@ export interface IntegrationProvider {
 }
 
 // ── provider adapters ─────────────────────────────────────────────────────
-// Each adapter wraps an existing service. The services don't change.
-// CanvaService.getAuthUrl returns { url, state } and takes no args
+
 const canvaProvider: IntegrationProvider = {
-  id: 'canva',
-  name: 'Canva',
+  id:             'canva',
+  name:           'Canva',
   connectionMode: 'oauth',
-  requiredTier: 'WORKFLOW_AUTOMATION',
-  status: (uid) => CanvaService.status(uid),
+  requiredTier:   'WORKFLOW_AUTOMATION',
+  status:  (uid) => CanvaService.status(uid),
   connect: async () => {
-    const { url } = CanvaService.getAuthUrl();
-    return { kind: 'redirect', url };
+    const { url, state } = CanvaService.getAuthUrl();
+    return { kind: 'redirect', url, state };
   },
   handleCallback: async (uid, code, state) => {
     await CanvaService.handleCallback(uid, code, state ?? '');
@@ -57,16 +61,17 @@ const canvaProvider: IntegrationProvider = {
   disconnect: (uid) => CanvaService.disconnect(uid),
 };
 
-// GoogleSheetsService.getAuthUrl takes no args
 const sheetsProvider: IntegrationProvider = {
-  id: 'sheets',
-  name: 'Google Sheets',
+  id:             'sheets',
+  name:           'Google Sheets',
   connectionMode: 'oauth',
-  requiredTier: 'FREE',
-  status: (uid) => GoogleSheetsService.status(uid),
+  requiredTier:   'FREE',
+  status:  (uid) => GoogleSheetsService.status(uid),
   connect: async () => {
-    const url = GoogleSheetsService.getAuthUrl();
-    return { kind: 'redirect', url };
+    // Generate a state value so the public callback can recover userId
+    const state = crypto.randomBytes(16).toString('hex');
+    const url   = GoogleSheetsService.getAuthUrl(state);
+    return { kind: 'redirect', url, state };
   },
   handleCallback: async (uid, code) => {
     await GoogleSheetsService.handleCallback(uid, code);
@@ -74,30 +79,28 @@ const sheetsProvider: IntegrationProvider = {
   disconnect: (uid) => GoogleSheetsService.disconnect(uid),
 };
 
-// XeroService.handleCallback returns { tenants } — we discard, lifecycle is uniform
 const xeroProvider: IntegrationProvider = {
-  id: 'xero',
-  name: 'Xero',
+  id:             'xero',
+  name:           'Xero',
   connectionMode: 'oauth',
-  requiredTier: 'WORKFLOW_AUTOMATION',
-  status: (uid) => XeroService.status(uid),
+  requiredTier:   'WORKFLOW_AUTOMATION',
+  status:  (uid) => XeroService.status(uid),
   connect: async (uid) => {
-    const state = `xero_${uid}_${Date.now()}`;
-    return { kind: 'redirect', url: XeroService.getAuthUrl(state) };
+    const state = `xero_${uid}_${crypto.randomBytes(8).toString('hex')}`;
+    return { kind: 'redirect', url: XeroService.getAuthUrl(state), state };
   },
   handleCallback: async (uid, code) => {
-    await XeroService.handleCallback(uid, code);    // returns {tenants}, discarded
+    await XeroService.handleCallback(uid, code);
   },
   disconnect: (uid) => XeroService.disconnect(uid),
 };
 
-// ShopifyService.connect takes shopDomain (not "shop")
 const shopifyProvider: IntegrationProvider = {
-  id: 'shopify',
-  name: 'Shopify',
+  id:             'shopify',
+  name:           'Shopify',
   connectionMode: 'credentials',
-  requiredTier: 'WORKFLOW_AUTOMATION',
-  status: (uid) => ShopifyService.status(uid),
+  requiredTier:   'WORKFLOW_AUTOMATION',
+  status:  (uid) => ShopifyService.status(uid),
   connect: async (uid, body) => {
     if (!body?.shopDomain || !body?.accessToken) {
       throw new Error('shopDomain and accessToken are required');
@@ -110,11 +113,13 @@ const shopifyProvider: IntegrationProvider = {
   },
   disconnect: (uid) => ShopifyService.disconnect(uid),
 };
+
 // ── registry ──────────────────────────────────────────────────────────────
+
 const PROVIDERS: Record<ProviderId, IntegrationProvider> = {
-  xero: xeroProvider,
-  canva: canvaProvider,
-  sheets: sheetsProvider,
+  xero:    xeroProvider,
+  canva:   canvaProvider,
+  sheets:  sheetsProvider,
   shopify: shopifyProvider,
 };
 
