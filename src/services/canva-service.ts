@@ -21,9 +21,9 @@ import crypto from 'crypto';
 import { tokenStore, type StoredToken } from '../lib/token-store';
 import { AuthError } from '../lib/errors';
 
-const CANVA_API     = 'https://api.canva.com/rest/v1';
-const CANVA_AUTH    = 'https://www.canva.com/api/oauth/authorize';
-const CANVA_TOKEN   = 'https://api.canva.com/rest/v1/oauth/token';
+const CANVA_API   = 'https://api.canva.com/rest/v1';
+const CANVA_AUTH  = 'https://www.canva.com/api/oauth/authorize';
+const CANVA_TOKEN = 'https://api.canva.com/rest/v1/oauth/token';
 
 // ── Stub mode ─────────────────────────────────────────────────────────────────
 // Active when CANVA_CLIENT_ID is set to the placeholder value.
@@ -60,17 +60,13 @@ const STUB_DESIGNS: CanvaDesign[] = [
   },
 ];
 
-// PKCE helpers
+// ── PKCE helpers ──────────────────────────────────────────────────────────────
 function base64url(buf: Buffer): string {
   return buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
 }
-
-function generateVerifier(): string {
-  return base64url(crypto.randomBytes(32));
-}
-
-function generateChallenge(verifier: string): string {
-  return base64url(crypto.createHash('sha256').update(verifier).digest());
+function generateVerifier(): string  { return base64url(crypto.randomBytes(32)); }
+function generateChallenge(v: string): string {
+  return base64url(crypto.createHash('sha256').update(v).digest());
 }
 
 // Temp PKCE verifier store (keyed by state param)
@@ -89,9 +85,8 @@ function cfg() {
 }
 
 async function refreshIfNeeded(userId: number): Promise<StoredToken> {
-  const token = tokenStore.get('canva', userId);
+  const token = await tokenStore.get('canva', userId);
   if (!token) throw new AuthError('Canva not connected. Please connect via /api/integrations/canva/connect');
-
   if (!tokenStore.isExpired(token)) return token;
 
   const { clientId, clientSecret } = cfg();
@@ -111,7 +106,7 @@ async function refreshIfNeeded(userId: number): Promise<StoredToken> {
     refreshToken: res.data.refresh_token ?? token.refreshToken,
     expiresAt:    Date.now() + (res.data.expires_in ?? 3600) * 1000,
   };
-  tokenStore.set('canva', userId, refreshed);
+  await tokenStore.set('canva', userId, refreshed);
   return refreshed;
 }
 
@@ -143,7 +138,7 @@ export class CanvaService {
   static getAuthUrl(): { url: string; state: string } {
     if (CANVA_STUB) {
       return {
-        url: 'https://www.canva.com (stub — Canva partner approval pending)',
+        url:   'https://www.canva.com (stub — Canva partner approval pending)',
         state: 'stub-state',
       };
     }
@@ -162,7 +157,6 @@ export class CanvaService {
       code_challenge:        challenge,
       code_challenge_method: 'S256',
     });
-
     return { url: `${CANVA_AUTH}?${params.toString()}`, state };
   }
 
@@ -187,22 +181,20 @@ export class CanvaService {
       { headers: { 'Content-Type': 'application/x-www-form-urlencoded' } }
     );
 
-    tokenStore.set('canva', userId, {
+    await tokenStore.set('canva', userId, {
       accessToken:  res.data.access_token,
       refreshToken: res.data.refresh_token,
       expiresAt:    Date.now() + (res.data.expires_in ?? 3600) * 1000,
     });
   }
 
-  static disconnect(userId: number): void {
-    tokenStore.delete('canva', userId);
+  static async disconnect(userId: number): Promise<void> {
+    await tokenStore.delete('canva', userId);
   }
 
-  static status(userId: number): { connected: boolean; stub?: boolean; expiresAt?: string; expired?: boolean } {
-    if (CANVA_STUB) {
-      return { connected: true, stub: true };
-    }
-    const token = tokenStore.get('canva', userId);
+  static async status(userId: number): Promise<{ connected: boolean; stub?: boolean; expiresAt?: string; expired?: boolean }> {
+    if (CANVA_STUB) return { connected: true, stub: true };
+    const token = await tokenStore.get('canva', userId);
     if (!token) return { connected: false };
     return {
       connected: true,
@@ -213,7 +205,6 @@ export class CanvaService {
 
   // ── Design operations ───────────────────────────────────────────────────────
 
-  /** List user's Canva designs (paginated) */
   static async listDesigns(userId: number, query?: string, continuationToken?: string) {
     if (CANVA_STUB) {
       const filtered = query
@@ -231,20 +222,18 @@ export class CanvaService {
     };
   }
 
-  /** Get a single design */
   static async getDesign(userId: number, designId: string): Promise<CanvaDesign> {
     if (CANVA_STUB) {
-      const design = STUB_DESIGNS.find(d => d.id === designId) ?? STUB_DESIGNS[0];
-      return design;
+      return STUB_DESIGNS.find(d => d.id === designId) ?? STUB_DESIGNS[0];
     }
     const data = await canvaGet(userId, `/designs/${designId}`);
     return data.design as CanvaDesign;
   }
 
   static async exportDesign(
-    userId: number,
+    userId:   number,
     designId: string,
-    format: 'pdf' | 'png' | 'jpg' | 'pptx' | 'gif' | 'svg' = 'pdf'
+    format:   'pdf' | 'png' | 'jpg' | 'pptx' | 'gif' | 'svg' = 'pdf'
   ): Promise<CanvaExport> {
     if (CANVA_STUB) {
       return {
@@ -260,7 +249,7 @@ export class CanvaService {
     const jobId = data.job?.id;
     if (!jobId) throw new AuthError('Export job not started.');
     for (let i = 0; i < 20; i++) {
-      await new Promise((r) => setTimeout(r, 1500));
+      await new Promise(r => setTimeout(r, 1500));
       const status = await canvaGet(userId, `/exports/${jobId}`);
       if (status.job?.status === 'success') return status.job as CanvaExport;
       if (status.job?.status === 'failed')  throw new AuthError('Canva export failed.');
@@ -274,8 +263,8 @@ export class CanvaService {
     if (CANVA_STUB) {
       return {
         assets: [
-          { id: 'asset-001', name: 'SIIP Logo', type: 'image', created_at: Date.now() - 86400000 * 10 },
-          { id: 'asset-002', name: 'VI Brand Banner', type: 'image', created_at: Date.now() - 86400000 * 3 },
+          { id: 'asset-001', name: 'SIIP Logo',       type: 'image', created_at: Date.now() - 86400000 * 10 },
+          { id: 'asset-002', name: 'VI Brand Banner',  type: 'image', created_at: Date.now() - 86400000 * 3  },
         ] as CanvaAsset[],
         continuation: undefined,
         stub: true,
@@ -291,9 +280,9 @@ export class CanvaService {
   }
 
   static async autofillTemplate(
-    userId: number,
+    userId:     number,
     templateId: string,
-    fillData: Record<string, string>
+    fillData:   Record<string, string>
   ): Promise<CanvaAutofillJob> {
     if (CANVA_STUB) {
       return {
@@ -306,9 +295,7 @@ export class CanvaService {
       } as any;
     }
     const fields = Object.entries(fillData).map(([name, value]) => ({
-      name,
-      type: 'text',
-      text: { text: value },
+      name, type: 'text', text: { text: value },
     }));
     const data = await canvaPost(userId, '/autofills', {
       brand_template_id: templateId,
@@ -318,7 +305,7 @@ export class CanvaService {
   }
 
   static async generateWorkflowAsset(
-    userId: number,
+    userId:     number,
     templateId: string,
     smeData: {
       businessName: string;
@@ -345,32 +332,32 @@ export class CanvaService {
 // ─── types ───────────────────────────────────────────────────────────────────
 
 export interface CanvaDesign {
-  id:           string;
-  title:        string;
-  thumbnail?:   { url: string };
-  urls?:        { edit_url: string; view_url: string };
-  created_at:   number;
-  updated_at:   number;
+  id:         string;
+  title:      string;
+  thumbnail?: { url: string };
+  urls?:      { edit_url: string; view_url: string };
+  created_at: number;
+  updated_at: number;
 }
 
 export interface CanvaAsset {
-  id:           string;
-  name:         string;
-  type:         string;
-  thumbnail?:   { url: string };
-  created_at:   number;
+  id:         string;
+  name:       string;
+  type:       string;
+  thumbnail?: { url: string };
+  created_at: number;
 }
 
 export interface CanvaExport {
-  id:     string;
+  id:    string;
   status: string;
   urls?:  Array<{ url: string }>;
 }
 
 export interface CanvaAutofillJob {
   job?: {
-    id:     string;
-    status: string;
+    id:      string;
+    status:  string;
     result?: { design: CanvaDesign };
   };
 }

@@ -48,7 +48,7 @@ function createOAuth2Client() {
 }
 
 async function getAuthedClient(userId: number) {
-  const token = tokenStore.get('google', userId);
+  const token = await tokenStore.get('google', userId);
   if (!token) {
     throw new AuthError('Google Sheets not connected. Please connect via /api/integrations/sheets/connect');
   }
@@ -60,14 +60,15 @@ async function getAuthedClient(userId: number) {
     expiry_date:   token.expiresAt,
   });
 
-  // googleapis SDK auto-refreshes using refresh_token
+  // googleapis SDK auto-refreshes using refresh_token — persist updated token
   auth.on('tokens', (tokens) => {
     const updated: StoredToken = {
-      accessToken:  tokens.access_token ?? token.accessToken,
+      accessToken:  tokens.access_token  ?? token.accessToken,
       refreshToken: tokens.refresh_token ?? token.refreshToken,
       expiresAt:    tokens.expiry_date   ?? token.expiresAt,
     };
-    tokenStore.set('google', userId, updated);
+    // fire-and-forget — can't await inside event handler
+    tokenStore.set('google', userId, updated).catch(console.error);
   });
 
   return auth;
@@ -96,19 +97,19 @@ export class GoogleSheetsService {
     const auth = createOAuth2Client();
     const { tokens } = await auth.getToken(code);
 
-    tokenStore.set('google', userId, {
-      accessToken:  tokens.access_token ?? '',
+    await tokenStore.set('google', userId, {
+      accessToken:  tokens.access_token  ?? '',
       refreshToken: tokens.refresh_token ?? undefined,
       expiresAt:    tokens.expiry_date   ?? Date.now() + 3600_000,
     });
   }
 
-  static disconnect(userId: number): void {
-    tokenStore.delete('google', userId);
+  static async disconnect(userId: number): Promise<void> {
+    await tokenStore.delete('google', userId);
   }
 
-  static status(userId: number): { connected: boolean; expiresAt?: string } {
-    const token = tokenStore.get('google', userId);
+  static async status(userId: number): Promise<{ connected: boolean; expiresAt?: string }> {
+    const token = await tokenStore.get('google', userId);
     if (!token) return { connected: false };
     return {
       connected: true,
@@ -120,9 +121,9 @@ export class GoogleSheetsService {
 
   /** Read a range of cells from a spreadsheet */
   static async readRange(userId: number, spreadsheetId: string, range: string) {
-    const auth  = await getAuthedClient(userId);
-    const api   = sheets(auth);
-    const res   = await api.spreadsheets.values.get({ spreadsheetId, range });
+    const auth = await getAuthedClient(userId);
+    const api  = sheets(auth);
+    const res  = await api.spreadsheets.values.get({ spreadsheetId, range });
     return res.data.values ?? [];
   }
 
@@ -191,9 +192,7 @@ export class GoogleSheetsService {
     };
   }
 
-  /**
-   * Create a new tab (sheet) inside an existing spreadsheet
-   */
+  /** Create a new tab (sheet) inside an existing spreadsheet */
   static async addSheet(userId: number, spreadsheetId: string, sheetTitle: string) {
     const auth = await getAuthedClient(userId);
     const api  = sheets(auth);
@@ -220,10 +219,10 @@ export class GoogleSheetsService {
    * Returns the spreadsheet URL the SME can open directly.
    */
   static async buildWorkflowTracker(
-    userId: number,
-    smeName: string,
+    userId:       number,
+    smeName:      string,
     workflowName: string,
-    steps: WorkflowStep[]
+    steps:        WorkflowStep[]
   ): Promise<{ spreadsheetId: string; url: string }> {
     const auth = await getAuthedClient(userId);
     const api  = sheets(auth);
@@ -254,18 +253,18 @@ export class GoogleSheetsService {
     // 3. Dashboard tab
     await GoogleSheetsService.writeRange(userId, id, 'Dashboard!A1', [
       ['SIIP AI Workflow Tracker'],
-      ['Business',       smeName],
-      ['Workflow',       workflowName],
-      ['Generated',      today],
+      ['Business',   smeName],
+      ['Workflow',   workflowName],
+      ['Generated',  today],
       [],
       ['SUMMARY'],
-      ['Total Steps',        steps.length],
-      ['Completed',          "=COUNTIF(Tasks!E:E,\"Done\")"],
-      ['In Progress',        "=COUNTIF(Tasks!E:E,\"In Progress\")"],
-      ['Not Started',        "=COUNTIF(Tasks!E:E,\"Not Started\")"],
-      ['% Complete',         "=IF(B7=0,0,ROUND(B8/B7*100,1))&\"%\""],
+      ['Total Steps',   steps.length],
+      ['Completed',     '=COUNTIF(Tasks!E:E,"Done")'],
+      ['In Progress',   '=COUNTIF(Tasks!E:E,"In Progress")'],
+      ['Not Started',   '=COUNTIF(Tasks!E:E,"Not Started")'],
+      ['% Complete',    '=IF(B7=0,0,ROUND(B8/B7*100,1))&"%"'],
       [],
-      ['NEXT ACTION',        "=IFERROR(INDEX(Tasks!B:B,MATCH(\"In Progress\",Tasks!E:E,0)),\"All done!\")"],
+      ['NEXT ACTION',   '=IFERROR(INDEX(Tasks!B:B,MATCH("In Progress",Tasks!E:E,0)),"All done!")'],
     ]);
 
     // 4. Tasks tab — headers + step rows
@@ -273,14 +272,7 @@ export class GoogleSheetsService {
       ['#', 'Step', 'Tool Required', 'Owner', 'Status', 'Notes'],
     ];
     steps.forEach((s, i) => {
-      taskRows.push([
-        i + 1,
-        s.action,
-        s.tool ?? '',
-        s.owner ?? '',
-        'Not Started',
-        '',
-      ]);
+      taskRows.push([i + 1, s.action, s.tool ?? '', s.owner ?? '', 'Not Started', '']);
     });
     await GoogleSheetsService.writeRange(userId, id, 'Tasks!A1', taskRows);
 
@@ -308,24 +300,16 @@ export class GoogleSheetsService {
     sheetName:     string,
     invoices:      InvoiceRow[]
   ) {
-    // Write headers + rows
     const rows: (string | number | null)[][] = [
       ['Invoice #', 'Contact', 'Date', 'Due Date', 'Total', 'Amount Due', 'Status', 'Currency'],
       ...invoices.map(i => [
-        i.invoiceNumber,
-        i.contact,
-        i.date,
-        i.dueDate,
-        i.total,
-        i.amountDue,
-        i.status,
-        i.currency,
+        i.invoiceNumber, i.contact, i.date, i.dueDate,
+        i.total, i.amountDue, i.status, i.currency,
       ]),
     ];
 
     await GoogleSheetsService.writeRange(userId, spreadsheetId, `${sheetName}!A1`, rows);
 
-    // Append a totals row
     const lastRow = rows.length + 1;
     await GoogleSheetsService.writeRange(userId, spreadsheetId, `${sheetName}!A${lastRow + 1}`, [
       ['TOTAL', '', '', '', `=SUM(E2:E${lastRow})`, `=SUM(F2:F${lastRow})`, '', ''],
