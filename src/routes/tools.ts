@@ -11,7 +11,7 @@ const router = Router();
  *   Always returns FREE-tier tools at minimum; WORKFLOW_AUTOMATION subscribers see the full set.
  */
 router.get('/', basicAuth, (req: AuthedRequest, res: Response) => {
-  const tier = (req.user as any)?.subscriptionTier ?? 'FREE';
+  const tier = (req.user as any)?.subscription_tier ?? 'FREE';
   const tools = getToolsForTier(tier);
   res.json({
     success: true,
