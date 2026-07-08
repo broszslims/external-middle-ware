@@ -16,6 +16,7 @@ import integrationOpsRoutes from './routes/integration-ops';
 import webhooksRoutes from './routes/webhooks';
 
 import canvaRoutes from './routes/integrations/canva';
+import useCaseWizardRoutes from './routes/use-case-wizard';
 
 
 const app = express();
@@ -74,7 +75,7 @@ app.use('/api/catalog', catalogRoutes);
 app.use('/api/market', marketRoutes);
 app.use('/api/webhooks', webhooksRoutes);
 app.use('/api/tools', toolsRoutes);
-
+app.use('/api/use-case-wizard', useCaseWizardRoutes);
 // ── Integrations — canva stub MUST come before integrationOpsRoutes ──────────
 app.use('/api/integrations/canva', canvaRoutes);       // ← stub, must be first
 app.use('/api/integrations', integrationRoutes);       // lifecycle (connect/disconnect)
