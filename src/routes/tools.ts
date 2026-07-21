@@ -1,7 +1,7 @@
 import { Router, Response } from 'express';
 import { basicAuth, type AuthedRequest } from '../middleware/auth';
 import { requireSubscription } from '../middleware/subscription';
-import { getToolsForTier, getToolById, TOOL_CATALOG } from '../lib/tool-catalog';
+import { getToolsForTier, getToolById, TOOL_CATALOG, toToolView } from '../lib/tool-catalog';
 
 const router = Router();
 
@@ -12,7 +12,7 @@ const router = Router();
  */
 router.get('/', basicAuth, (req: AuthedRequest, res: Response) => {
   const tier = (req.user as any)?.subscription_tier ?? 'FREE';
-  const tools = getToolsForTier(tier);
+  const tools = getToolsForTier(tier).map(toToolView);
   res.json({
     success: true,
     subscriptionTier: tier,
@@ -29,7 +29,7 @@ router.get('/catalog', (_req, res) => {
   res.json({
     success: true,
     count: TOOL_CATALOG.length,
-    tools: TOOL_CATALOG,
+    tools: TOOL_CATALOG.map(toToolView),
   });
 });
 

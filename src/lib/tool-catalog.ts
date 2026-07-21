@@ -71,7 +71,7 @@ export const TOOL_CATALOG: Tool[] = [
     websiteUrl: 'https://www.canva.com',
     freeTier: 'yes',
     freeTierNote: 'Free tier with full design tools; Canva Pro adds AI features and brand kit.',
-    requiredTiers: ['WORKFLOW_AUTOMATION', 'ENTERPRISE'],
+    requiredTiers: ['FREE', 'WORKFLOW_AUTOMATION', 'ENTERPRISE'],
     accessMode: 'oauth_connect',
     connectPath: '/api/integrations/canva/connect',
     helpUrl: '/help/tools/canva',
@@ -135,6 +135,27 @@ export const TOOL_CATALOG: Tool[] = [
     helpUrl: '/help/tools/openclaw',
   },
 ];
+
+/**
+ * A tool is "Free" on the SIIP platform when its access gate includes the
+ * FREE tier — regardless of the vendor's own pricing (`freeTier`). This is
+ * what the Free/Paid badge on the tools page should read, so that e.g. Zapier
+ * (which has a vendor free plan) still shows as Paid on SIIP.
+ */
+export function isFreeOnPlatform(tool: Tool): boolean {
+  return tool.requiredTiers.includes('FREE');
+}
+
+/** Tool decorated with platform-derived pricing fields for the frontend. */
+export type ToolView = Tool & {
+  isFreeOnPlatform: boolean;
+  pricingLabel: 'Free' | 'Paid';
+};
+
+export function toToolView(tool: Tool): ToolView {
+  const free = isFreeOnPlatform(tool);
+  return { ...tool, isFreeOnPlatform: free, pricingLabel: free ? 'Free' : 'Paid' };
+}
 
 export function getToolsForTier(tier: SubscriptionTier): Tool[] {
   return TOOL_CATALOG.filter(t => t.requiredTiers.includes(tier));
